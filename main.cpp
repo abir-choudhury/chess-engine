@@ -515,6 +515,54 @@ bool isInCheck(bool white){
     return true;
 }
 
+vector<Move> generatePseudoLegalMoves(bool white){
+    vector<Move> moves;
+    int sign = white ? 1 : -1;
+
+    for(int i = 0; i < 64; i++){
+        int piece = board[i];
+        if(piece == EMPTY){
+            continue;
+        }
+        if((piece * sign) < 0){
+            continue;
+        }
+        vector<Move> pieceMoves = generatePieceMoves(i);
+
+        for(const Move& move : pieceMoves){
+            if(abs(board[move.to]) == WHITE_KING){
+                continue;
+            }
+            moves.push_back(move);
+        }
+    }
+
+    return moves;
+}
+
+vector<Move> generateLegalMoves(bool white){
+    vector<Move> legalMoves;
+    vector<Move> pseudoLegalMoves = generatePseudoLegalMoves(white);
+
+    for(const Move& move : pseudoLegalMoves){
+        int piece = board[move.from];
+        int captured = board[move.to];
+
+        board[move.to] = piece;
+        board[move.from] = EMPTY;
+
+        bool safe = !isInCheck(white);
+
+        board[move.from] = piece;
+        board[move.to] = captured;
+
+        if(safe){
+            legalMoves.push_back(move);
+        }
+    }
+    return legalMoves;
+}
+
 bool makeMove(const Move& move){
 if(move.from < 0 || move.from >= 64 ||
        move.to < 0 || move.to >= 64){
@@ -569,33 +617,49 @@ if(move.from < 0 || move.from >= 64 ||
     return true;
 }
 
-int main(){
+int main() {
     initBoard();
     printBoard();
 
     string input;
 
-    while(true){
-        cout << "\n" << (whiteToMove ? "White" : "Black")
-             << " to move.\n";
-        if(isInCheck(whiteToMove)){
-            cout << "CHECK! Your king is under attack. \n";
-        }
-        cout << "Enter move: ";
-        cin >> input;
+    while (true) {
+        // NEW: Check for game-ending conditions
+        bool inCheck = isInCheck(whiteToMove);
+        vector<Move> legalMoves = generateLegalMoves(whiteToMove);
 
-        if(input == "exit"){
+        if (legalMoves.empty()) {
+            if (inCheck) {
+                cout << "\nCHECKMATE! "
+                     << (whiteToMove ? "Black" : "White")
+                     << " wins!\n";
+            }
+            else {
+                cout << "\nSTALEMATE! Game drawn.\n";
+            }
+
             break;
         }
 
+        cout << "\n" << (whiteToMove ? "White" : "Black")
+             << " to move.\n";
+
+        if (inCheck) {
+            cout << "CHECK! Your king is under attack.\n";
+        }
+
+        cout << "Enter move: ";
+        cin >> input;
+
+        if (input == "exit")
+            break;
+
         Move move = parseMove(input);
 
-        if(makeMove(move)){
+        if (makeMove(move))
             printBoard();
-        }
-        else{
+        else
             cout << "Invalid move!\n";
-        }
     }
 
     return 0;
