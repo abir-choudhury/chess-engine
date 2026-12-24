@@ -151,7 +151,6 @@ Move parseMove(string input){
     return move;
 }
 
-
 vector<Move> generateSlidingMoves(int square, const int dr[], const int dc[], int directionCount){
     vector<Move> moves;
     
@@ -417,6 +416,105 @@ bool isPseudoLegalMoves(const Move& move){
     return false;
 }
 
+bool isSquareAttacked(int square, bool byWhite){
+    int row = square / 8;
+    int col = square % 8;
+    int sign = byWhite ? 1 : -1;
+
+    int pawnRow = row + sign;
+    const int pawnDC[2] = {-1, 1};
+
+    for(int i = 0; i < 2; i++){
+        int pawnCol = col + pawnDC[i];
+        if(pawnRow < 0 || pawnCol < 0 || pawnRow >= 8 || pawnCol >= 8){
+            continue;
+        }
+
+        int target = pawnRow * 8 + pawnCol;
+
+        if(board[target] == sign * WHITE_PAWN){
+            return true;
+        }
+    }
+
+    const int knightDR[8] = {-2, -2, -1, -1, 1, 1, 2, 2};
+    const int knightDC[8] = {-1, 1, -2, 2, -2, 2, -1, 1};
+
+    for(int i = 0; i < 8; i++){
+        int newRow = row + knightDR[i];
+        int newCol = col + knightDC[i];
+
+        if(newRow < 0 || newCol < 0 || newRow >= 8 || newCol >= 8){
+            continue;
+        }
+
+        int target = newRow * 8 + newCol;
+
+        if(board[target] == sign * WHITE_KNIGHT){
+            return true;
+        }
+    }
+
+    const int dr[8] = {-1, 1, 0, 0, -1, -1, 1, 1};
+    const int dc[8] = {0, 0, -1, 1, -1, 1, -1, 1};
+
+    for(int i = 0; i < 8; i++){
+        int newRow = row + dr[i];
+        int newCol = col + dr[i];
+        
+        if(newRow < 0 || newCol < 0 || newRow >= 8 || newCol >= 8){
+            continue;
+        }
+        
+        int target = newRow * 8 + newCol;
+
+        if(board[target] == sign * WHITE_KING){
+            return true;
+        }
+    }
+
+    for(int i = 0; i < 8; i++){
+        for(int step = 1; step <= 7; step++){
+            int newRow = row + dr[i] * step;
+            int newCol = col + dc[i] *step;
+
+            if(newRow < 0 || newCol < 0 || newRow >= 8 || newCol >= 8){
+                break;
+            }
+            int target = newRow * 8 + newCol;
+            int piece = board[target];
+
+            if(piece == EMPTY){
+                continue;
+            }
+            if(piece == sign * WHITE_QUEEN){
+                return true;
+            }
+            if(i < 4 && piece == sign * WHITE_ROOK){
+                return true;
+            }
+            if(i >= 4 && piece == sign * WHITE_BISHOP){
+                return true;
+            }
+
+            break;
+        }
+    }
+
+    return false;
+}
+
+bool isInCheck(bool white){
+    int king = white ? WHITE_KING : BLACK_KING;
+
+    for(int i = 0; i < 64; i++){
+        if(board[i] == king){
+            return isSquareAttacked(i, !white);
+        }   
+    }
+    return true;
+}
+
 bool makeMove(const Move& move){
 if(move.from < 0 || move.from >= 64 ||
        move.to < 0 || move.to >= 64){
@@ -446,11 +544,25 @@ if(move.from < 0 || move.from >= 64 ||
         return false;
     }
 
+    if(abs(target) == WHITE_KING){
+        return false;
+    }
+
     if(!isPseudoLegalMoves(move)){
         return false;
     }
+
     board[move.to] = piece;
     board[move.from] = EMPTY;
+
+    if(isInCheck(whiteToMove)){
+        board[move.from] = piece;
+        board[move.to] = target;
+
+        cout << "ILLEGAL MOVE! King would be in check\n";
+
+        return false;
+    }
 
     whiteToMove = !whiteToMove;
 
@@ -466,7 +578,9 @@ int main(){
     while(true){
         cout << "\n" << (whiteToMove ? "White" : "Black")
              << " to move.\n";
-
+        if(isInCheck(whiteToMove)){
+            cout << "CHECK! Your king is under attack. \n";
+        }
         cout << "Enter move: ";
         cin >> input;
 
