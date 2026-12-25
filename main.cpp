@@ -7,7 +7,14 @@
 using namespace std;
 
 array<int, 64> board{};
+
+bool whiteKingSideCastle = true;
+bool whiteQueenSideCastle = true;
+bool blackKingSideCastle = true;
+bool blackQueenSideCastle = true;
 bool whiteToMove = true;
+
+int enPassantTarget = -1;
 
 enum Pieces{
     WHITE_PAWN = 1,
@@ -28,6 +35,15 @@ enum Pieces{
 array<int, 8> backRank = {WHITE_ROOK, WHITE_KNIGHT, WHITE_BISHOP, WHITE_QUEEN, WHITE_KING, WHITE_BISHOP, WHITE_KNIGHT, WHITE_ROOK};
 
 void initBoard(){
+    whiteToMove = true;
+
+    whiteKingSideCastle = true;
+    whiteQueenSideCastle = true;
+    blackKingSideCastle = true;
+    blackQueenSideCastle = true;
+
+    enPassantTarget = -1;
+
     board.fill(EMPTY);
 
     for(int i = 8; i < 16; i++){
@@ -132,20 +148,57 @@ string indexToSqr(int index){
 struct Move{
     int from;
     int to;
+    int promotion = EMPTY;
+};
+
+struct UndoState{
+    int movedPiece;
+    int capturedPiece;
+
+    bool whiteKingSideCastle;
+    bool whiteQueenSideCastle;
+    bool blackKingSideCastle;
+    bool blackQueenSideCastle;
+
+    bool whiteToMove;
+
+    int enPassantTarget;
+    int capturedSquare;
 };
 
 Move parseMove(string input){
     Move move;
-    if(input.length() != 4){
+    if(input.length() != 4 && input.length() != 5){
         return {-1, -1};
     }
     string src = input.substr(0, 2);
     string dest = input.substr(2, 2);
+
     move.from = sqrToIndex(src);
     move.to = sqrToIndex(dest);
 
     if(move.from == -1 || move.to == -1){
         return {-1, -1};
+    }
+
+    if(input.length() == 5){
+        switch (input[4])
+        {
+        case 'q':
+            move.promotion = WHITE_QUEEN;
+            break;
+        case 'r':
+            move.promotion = WHITE_ROOK;
+            break;
+        case 'b':
+            move.promotion = WHITE_BISHOP;
+            break;
+        case 'n':
+            move.promotion = WHITE_KNIGHT;
+            break;
+        default:
+            return {-1, -1};
+        }
     }
 
     return move;
@@ -267,7 +320,7 @@ vector<Move> generateQueenMoves(int square){
     if(square < 0 || square >= 64){
         return {};
     }
-
+    
     int piece = board[square];
     
     if(piece != WHITE_QUEEN && piece != BLACK_QUEEN){
@@ -280,143 +333,12 @@ vector<Move> generateQueenMoves(int square){
     return generateSlidingMoves(square, dr, dc, 8);
 }
 
-vector<Move> generateKingMoves(int square){
-    vector<Move> moves;
-    
-    if(square < 0 || square >= 64){
-        return moves;
-    }
-    
-    int piece = board[square];
-    
-    if(piece != WHITE_KING && piece != BLACK_KING){
-        return moves;
-    }
-    
-    int row = square / 8;
-    int col = square % 8;
-    
-    const int dr[8] = {-1, 1, 0, 0, -1, -1, 1, 1};
-    const int dc[8] = {0, 0, -1, 1, -1, 1, -1, 1};
-    
-    for(int i = 0; i < 8; i++){
-        int newRow = row + dr[i];
-        int newCol = col + dc[i];
-        
-        if(newRow < 0 || newCol < 0 || newRow >= 8 || newCol >= 8){
-            continue;
-        }
-        
-        int target = newRow * 8 + newCol;
-        
-        if(piece * board[target] > 0){
-            continue;
-        }
-        
-        moves.push_back({square, target});
-    }
-    return moves;
-}
-
-vector<Move> generatePawnMoves(int square){
-    vector<Move> moves;
-    
-    if(square < 0 || square >= 64){
-        return moves;
-    }
-    
-    int piece = board[square];
-    
-    if(piece != WHITE_PAWN && piece != BLACK_PAWN){
-        return moves;
-    }
-    
-    int row = square / 8;
-    int col = square % 8;
-    
-    int direction = (piece > 0) ? -1 : 1;
-    int startRow = (piece > 0) ? 6 : 1;
-    
-    int newRow = row + direction;
-    
-    if(newRow < 0 || newRow >= 8){
-        return moves;
-    }
-    
-    // Single forward move
-    int target = newRow * 8 + col;
-    
-    if(board[target] == EMPTY){
-        moves.push_back({square, target});
-        
-        // Double forward move
-        if(row == startRow){
-            int doubleRow = row + 2 * direction;
-            int doubleTarget = doubleRow * 8 + col;
-            
-            if(board[doubleTarget] == EMPTY){
-                moves.push_back({square, doubleTarget});
-            }
-        }
-    }
-    
-    // Diagonal captures
-    const int dc[2] = {-1, 1};
-    
-    for(int i = 0; i < 2; i++){
-        int newCol = col + dc[i];
-        
-        if(newCol < 0 || newCol >= 8){
-            continue;
-        }
-        
-        int captureTarget = newRow * 8 + newCol;
-        
-        if(piece * board[captureTarget] < 0){
-            moves.push_back({square, captureTarget});
-        }
-    }
-    
-    return moves;
-}
-
-vector<Move> generatePieceMoves(int square){
-    if(square < 0 || square >= 64){
-        return {};
-    }
-    
-    int piece = abs(board[square]);
-    
-    switch (piece)
-    {
-        case 1:
-        return generatePawnMoves(square);
-    case 2: 
-    return generateKnightMoves(square);
-    case 3:
-    return generateBishopMoves(square);
-    case 4:
-    return generateRookMoves(square);
-    case 5:
-    return generateQueenMoves(square);
-    case 6:
-    return generateKingMoves(square);
-    default:
-    return {};
-}
-}
-
-bool isPseudoLegalMoves(const Move& move){
-    vector<Move> moves = generatePieceMoves(move.from);
-    for(const Move& generatedMove : moves){
-        if(generatedMove.from == move.from && generatedMove.to == move.to){
-            return true;
-        }
-    }
-    return false;
-}
-
 bool isSquareAttacked(int square, bool byWhite){
+
+    if(square < 0 || square >= 64){
+        return false;
+    }
+
     int row = square / 8;
     int col = square % 8;
     int sign = byWhite ? 1 : -1;
@@ -460,7 +382,7 @@ bool isSquareAttacked(int square, bool byWhite){
 
     for(int i = 0; i < 8; i++){
         int newRow = row + dr[i];
-        int newCol = col + dr[i];
+        int newCol = col + dc[i];
         
         if(newRow < 0 || newCol < 0 || newRow >= 8 || newCol >= 8){
             continue;
@@ -504,6 +426,224 @@ bool isSquareAttacked(int square, bool byWhite){
     return false;
 }
 
+void addCastlingMoves(vector<Move>& moves, int square){
+    if(square < 0 || square >= 64){
+        return;
+    }
+
+    int piece = board[square];
+    if(abs(piece) != WHITE_KING){
+        return;
+    }
+
+    bool white = (piece == WHITE_KING);
+
+    int kingHome = white ? 60 : 4;
+    int rook = white ? WHITE_ROOK : BLACK_ROOK;
+
+    bool kingside = white ? whiteKingSideCastle : blackKingSideCastle;
+    bool queenside = white ? whiteQueenSideCastle : blackQueenSideCastle;
+
+    if(square != kingHome){
+        return;
+    }
+
+    if(isSquareAttacked(square, !white)){
+        return;
+    }
+
+    if(kingside && 
+        board[square + 3] == rook && 
+        board[square + 1] == EMPTY && 
+        board[square + 2] == EMPTY && 
+        !isSquareAttacked(square + 1, !white) && 
+        !isSquareAttacked(square + 2, !white)){
+        
+        moves.push_back({square, square + 2});
+    }
+
+    if(queenside && 
+        board[square - 4] == rook && 
+        board[square - 1] == EMPTY && 
+        board[square - 2] == EMPTY && 
+        board[square - 3] == EMPTY && 
+        !isSquareAttacked(square - 1, !white) && 
+        !isSquareAttacked(square - 2, !white)){
+
+        moves.push_back({square, square - 2});
+    }
+}
+
+vector<Move> generateKingMoves(int square){
+    vector<Move> moves;
+    
+    if(square < 0 || square >= 64){
+        return moves;
+    }
+    
+    int piece = board[square];
+    
+    if(piece != WHITE_KING && piece != BLACK_KING){
+        return moves;
+    }
+    
+    int row = square / 8;
+    int col = square % 8;
+    
+    const int dr[8] = {-1, 1, 0, 0, -1, -1, 1, 1};
+    const int dc[8] = {0, 0, -1, 1, -1, 1, -1, 1};
+    
+    for(int i = 0; i < 8; i++){
+        int newRow = row + dr[i];
+        int newCol = col + dc[i];
+        
+        if(newRow < 0 || newCol < 0 || newRow >= 8 || newCol >= 8){
+            continue;
+        }
+        
+        int target = newRow * 8 + newCol;
+        
+        if(piece * board[target] > 0){
+            continue;
+        }
+        
+        moves.push_back({square, target});
+    }
+    addCastlingMoves(moves, square);
+
+    return moves;
+}
+
+void addPawnMove(vector<Move>& moves, int from, int to){
+    int piece = board[from];
+    int promotionRow = piece > 0 ? 0 : 7;
+    int destinationRow = to / 8;
+
+    if(destinationRow == promotionRow){
+        moves.push_back({from, to, WHITE_QUEEN});
+        moves.push_back({from, to, WHITE_ROOK});
+        moves.push_back({from, to, WHITE_BISHOP});
+        moves.push_back({from, to, WHITE_KNIGHT});
+    }
+    else{
+        moves.push_back({from, to});
+    }
+}
+
+vector<Move> generatePawnMoves(int square){
+    vector<Move> moves;
+    
+    if(square < 0 || square >= 64){
+        return moves;
+    }
+    
+    int piece = board[square];
+    
+    if(piece != WHITE_PAWN && piece != BLACK_PAWN){
+        return moves;
+    }
+    
+    int row = square / 8;
+    int col = square % 8;
+    
+    int direction = (piece > 0) ? -1 : 1;
+    int startRow = (piece > 0) ? 6 : 1;
+    
+    int enPassantRow = (piece > 0) ? 3 : 4;
+
+    int newRow = row + direction;
+    
+    if(newRow < 0 || newRow >= 8){
+        return moves;
+    }
+    
+    // Single forward move
+    int target = newRow * 8 + col;
+    
+    if(board[target] == EMPTY){
+        addPawnMove(moves, square, target);
+        
+        // Double forward move
+        if(row == startRow){
+            int doubleRow = row + 2 * direction;
+            int doubleTarget = doubleRow * 8 + col;
+            
+            if(board[doubleTarget] == EMPTY){
+                addPawnMove(moves, square, doubleTarget);
+            }
+        }
+    }
+    
+    // Diagonal captures
+    const int dc[2] = {-1, 1};
+    
+    for(int i = 0; i < 2; i++){
+        int newCol = col + dc[i];
+        
+        if(newCol < 0 || newCol >= 8){
+            continue;
+        }
+        
+        int captureTarget = newRow * 8 + newCol;
+        
+        if(piece * board[captureTarget] < 0){
+            addPawnMove(moves, square, captureTarget);
+        }
+
+        else if(captureTarget == enPassantTarget &&
+                board[captureTarget] == EMPTY &&
+                row == enPassantRow &&
+                (piece > 0) == whiteToMove){
+
+                    int capturedSquare = row * 8 + newCol;
+                
+                if(board[capturedSquare] == -piece){
+                    addPawnMove(moves, square, captureTarget);
+                }
+            }
+    }
+    
+    return moves;
+}
+
+vector<Move> generatePieceMoves(int square){
+    if(square < 0 || square >= 64){
+        return {};
+    }
+    
+    int piece = abs(board[square]);
+    
+    switch (piece)
+    {
+        case 1:
+        return generatePawnMoves(square);
+    case 2: 
+    return generateKnightMoves(square);
+    case 3:
+    return generateBishopMoves(square);
+    case 4:
+    return generateRookMoves(square);
+    case 5:
+    return generateQueenMoves(square);
+    case 6:
+    return generateKingMoves(square);
+    default:
+    return {};
+}
+}
+
+bool isPseudoLegalMoves(const Move& move){
+    vector<Move> moves = generatePieceMoves(move.from);
+    for(const Move& generatedMove : moves){
+        if(generatedMove.from == move.from &&
+            generatedMove.to == move.to &&
+            generatedMove.promotion == move.promotion  ){
+            return true;
+        }
+    }
+    return false;
+}
+
 bool isInCheck(bool white){
     int king = white ? WHITE_KING : BLACK_KING;
 
@@ -540,31 +680,183 @@ vector<Move> generatePseudoLegalMoves(bool white){
     return moves;
 }
 
+void updateCastlingRights(const Move& move, int piece, int captured){
+    if(piece == WHITE_KING){
+        whiteKingSideCastle = false;
+        whiteQueenSideCastle = false;
+    }
+    
+    if(piece == BLACK_KING){
+        blackKingSideCastle = false;
+        blackQueenSideCastle = false;
+    }
+    
+    if(piece == WHITE_ROOK){
+        if(move.from == 63){
+            whiteKingSideCastle = false;
+        }
+        if(move.from == 56){
+            whiteQueenSideCastle = false;
+        }
+    }
+    
+    if(piece == BLACK_ROOK){
+        if(move.from == 7){
+            blackKingSideCastle = false;
+        }
+        if(move.from == 0){
+            blackQueenSideCastle = false;
+        }
+    }
+    
+    if(captured == WHITE_ROOK){
+        if(move.to == 63){
+            whiteKingSideCastle = false;
+        }
+        if(move.to == 56){
+            whiteQueenSideCastle = false;
+        }
+    }
+
+    if(captured == BLACK_ROOK){
+        if(move.to == 7){
+            blackKingSideCastle = false;
+        }
+        if(move.to == 0){
+            blackQueenSideCastle = false;
+        }
+    }
+}
+
+UndoState applyMove(const Move& move){
+    UndoState state;
+
+    state.movedPiece = board[move.from];
+    state.capturedPiece = board[move.to];
+    
+    state.whiteKingSideCastle = whiteKingSideCastle;
+    state.whiteQueenSideCastle = whiteQueenSideCastle;
+    state.blackKingSideCastle = blackKingSideCastle;
+    state.blackQueenSideCastle = blackQueenSideCastle;
+    
+    state.whiteToMove = whiteToMove;
+    
+    state.enPassantTarget = enPassantTarget;
+    state.capturedSquare = move.to;
+
+    int piece = state.movedPiece;
+    
+    if(abs(piece) == WHITE_PAWN &&
+       move.to == enPassantTarget &&
+       board[move.to] == EMPTY &&
+       move.from % 8 != move.to % 8){
+
+        int direction = (piece > 0) ? -1 : 1;
+
+        state.capturedSquare = move.to - direction * 8;
+        state.capturedPiece = board[state.capturedSquare];
+
+        board[state.capturedSquare] = EMPTY;
+    }
+
+    if(move.promotion != EMPTY){
+        int sign = (piece > 0) ? 1 : -1;
+        board[move.to] = sign * move.promotion;
+    }
+    else{
+        board[move.to] = piece;
+    }
+    board[move.from] = EMPTY;
+    
+    if(abs(piece) == WHITE_KING && abs(move.to - move.from) == 2){
+        int rookFrom;
+        int rookTo;
+        
+        if(move.to > move.from){
+            rookFrom = move.from + 3;
+            rookTo = move.from + 1;
+        }
+        else{
+            rookFrom = move.from - 4;
+            rookTo = move.from - 1; 
+        }
+        board[rookTo] = board[rookFrom];
+        board[rookFrom] = EMPTY;
+    }
+    
+    enPassantTarget = -1;
+
+    if(abs(piece) == WHITE_PAWN &&
+       abs(move.to - move.from) == 16){
+
+        enPassantTarget = (move.from + move.to) / 2;
+    }
+
+    updateCastlingRights(move, piece, state.capturedPiece);
+    
+    whiteToMove = !whiteToMove;
+    
+    return state;
+}
+
+void undoMove(const Move& move, const UndoState& state){
+    int piece = state.movedPiece;
+    
+    board[move.from] = state.movedPiece;
+    board[move.to] = EMPTY;
+    board[state.capturedSquare] = state.capturedPiece; 
+    
+    if(abs(piece) == WHITE_KING && abs(move.to - move.from) == 2){
+        int rookFrom;
+        int rookTo;
+        
+        if(move.to > move.from){
+            rookFrom = move.from + 3;
+            rookTo = move.from + 1;
+        }
+        else{
+            rookFrom = move.from - 4;
+            rookTo = move.from - 1;
+        }
+        
+        board[rookFrom] = board[rookTo];
+        board[rookTo] = EMPTY;
+    }
+    
+    whiteKingSideCastle = state.whiteKingSideCastle;
+    whiteQueenSideCastle = state.whiteQueenSideCastle;
+    blackKingSideCastle = state.blackKingSideCastle;
+    blackQueenSideCastle = state.blackQueenSideCastle;
+    
+    enPassantTarget = state.enPassantTarget;
+
+    whiteToMove = state.whiteToMove;
+    
+}
+
 vector<Move> generateLegalMoves(bool white){
     vector<Move> legalMoves;
     vector<Move> pseudoLegalMoves = generatePseudoLegalMoves(white);
 
     for(const Move& move : pseudoLegalMoves){
-        int piece = board[move.from];
-        int captured = board[move.to];
 
-        board[move.to] = piece;
-        board[move.from] = EMPTY;
+        UndoState state = applyMove(move);
 
         bool safe = !isInCheck(white);
 
-        board[move.from] = piece;
-        board[move.to] = captured;
+        undoMove(move, state);
 
         if(safe){
             legalMoves.push_back(move);
         }
     }
+
     return legalMoves;
 }
 
 bool makeMove(const Move& move){
-if(move.from < 0 || move.from >= 64 ||
+
+    if(move.from < 0 || move.from >= 64 ||
        move.to < 0 || move.to >= 64){
         return false;
     }
@@ -600,41 +892,36 @@ if(move.from < 0 || move.from >= 64 ||
         return false;
     }
 
-    board[move.to] = piece;
-    board[move.from] = EMPTY;
+    UndoState state = applyMove(move);
 
-    if(isInCheck(whiteToMove)){
-        board[move.from] = piece;
-        board[move.to] = target;
+    if(isInCheck(state.whiteToMove)){
+        undoMove(move, state);
 
         cout << "ILLEGAL MOVE! King would be in check\n";
 
         return false;
     }
 
-    whiteToMove = !whiteToMove;
-
     return true;
 }
 
-int main() {
+int main(){
     initBoard();
     printBoard();
 
     string input;
 
-    while (true) {
-        // NEW: Check for game-ending conditions
+    while(true){
         bool inCheck = isInCheck(whiteToMove);
         vector<Move> legalMoves = generateLegalMoves(whiteToMove);
 
-        if (legalMoves.empty()) {
-            if (inCheck) {
+        if(legalMoves.empty()){
+            if(inCheck){
                 cout << "\nCHECKMATE! "
                      << (whiteToMove ? "Black" : "White")
                      << " wins!\n";
             }
-            else {
+            else{
                 cout << "\nSTALEMATE! Game drawn.\n";
             }
 
@@ -644,22 +931,31 @@ int main() {
         cout << "\n" << (whiteToMove ? "White" : "Black")
              << " to move.\n";
 
-        if (inCheck) {
+        cout << "Available legal moves: "
+             << legalMoves.size() << '\n';
+
+        if(inCheck){
             cout << "CHECK! Your king is under attack.\n";
         }
 
         cout << "Enter move: ";
-        cin >> input;
 
-        if (input == "exit")
+        if(!(cin >> input)){
             break;
+        }
+
+        if(input == "exit"){
+            break;
+        }
 
         Move move = parseMove(input);
 
-        if (makeMove(move))
+        if(makeMove(move)){
             printBoard();
-        else
+        }
+        else{
             cout << "Invalid move!\n";
+        }
     }
 
     return 0;
