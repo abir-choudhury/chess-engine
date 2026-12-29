@@ -7,6 +7,8 @@
 #include <chrono>
 #include <sstream>
 #include <algorithm>
+#include <random>
+#include <unordered_map>
 
 using namespace std;
 
@@ -22,6 +24,13 @@ int enPassantTarget = -1;
 
 int halfmoveClock = 0;
 int fullmoveNumber = 1;
+
+uint64_t zobristPieces[12][64]{};
+uint64_t zobristCastling[16]{};
+uint64_t zobristEnPassant[8]{};
+uint64_t zobristSideToMove = 0;
+
+unordered_map<uint64_t, int> positionHistory;
 
 enum Pieces{
     WHITE_PAWN = 1,
@@ -39,7 +48,71 @@ enum Pieces{
     EMPTY = 0
 };
 
+enum GameResult{
+    ONGOING,
+    WHITE_WINS,
+    BLACK_WINS,
+    DRAW_STALEMATE,
+    DRAW_INSUFFICIENT_MATERIAL,
+    DRAW_SEVENTY_FIVE_MOVE,
+    DRAW_FIVEFOLD_REPETITION,
+    DRAW_FIFTY_MOVE,
+    DRAW_THREEFOLD_REPETITION
+};
+
 array<int, 8> backRank = {WHITE_ROOK, WHITE_KNIGHT, WHITE_BISHOP, WHITE_QUEEN, WHITE_KING, WHITE_BISHOP, WHITE_KNIGHT, WHITE_ROOK};
+
+void initZobrist(){
+    mt19937_64 rng(123456789);
+    
+    for(int piece = 0; piece < 12; piece++){
+        for(int square = 0; square < 64; square++){
+            zobristPieces[piece][square] = rng();
+        }
+    }
+    
+    for(int i = 0; i < 16; i++){
+        zobristCastling[i] = rng();
+    }
+    
+    for(int i = 0; i < 8; i++){
+        zobristEnPassant[i] = rng();
+    }
+    
+    zobristSideToMove = rng();
+}
+
+int pieceToZobristIndex(int piece){
+    if(piece == EMPTY || abs(piece) > 6){
+        return -1;
+    }
+
+    if(piece > 0){
+        return piece - 1;
+    }
+    else{
+        return abs(piece) + 5;
+    }
+}
+
+int getCastlingMask(){
+    int mask = 0;
+
+    if(whiteKingSideCastle){
+        mask |= 1;
+    }
+    if(whiteQueenSideCastle){
+        mask |= 2;
+    }
+    if(blackKingSideCastle){
+        mask |= 4;
+    }
+    if(blackQueenSideCastle){
+        mask |= 8;
+    }
+
+    return mask;
+}
 
 void initBoard(){
     whiteToMove = true;
@@ -50,6 +123,9 @@ void initBoard(){
     blackQueenSideCastle = true;
 
     enPassantTarget = -1;
+
+    halfmoveClock = 0;
+    fullmoveNumber = 1;
 
     board.fill(EMPTY);
 
@@ -191,6 +267,9 @@ struct UndoState{
 
     int enPassantTarget;
     int capturedSquare;
+
+    int halfmoveClock;
+    int fullmoveNumber;
 };
 
 Move parseMove(string input){
@@ -771,6 +850,9 @@ UndoState applyMove(const Move& move){
     state.enPassantTarget = enPassantTarget;
     state.capturedSquare = move.to;
 
+    state.halfmoveClock = halfmoveClock;
+    state.fullmoveNumber = fullmoveNumber;
+
     int piece = state.movedPiece;
     
     if(abs(piece) == WHITE_PAWN &&
@@ -821,6 +903,17 @@ UndoState applyMove(const Move& move){
 
     updateCastlingRights(move, piece, state.capturedPiece);
     
+    if(abs(piece) == WHITE_PAWN || state.capturedPiece != EMPTY){
+        halfmoveClock = 0;
+    }
+    else{
+        halfmoveClock += 1;
+    }
+
+    if(!whiteToMove){
+        fullmoveNumber += 1;
+    }
+
     whiteToMove = !whiteToMove;
     
     return state;
@@ -858,6 +951,9 @@ void undoMove(const Move& move, const UndoState& state){
     enPassantTarget = state.enPassantTarget;
 
     whiteToMove = state.whiteToMove;
+
+    halfmoveClock = state.halfmoveClock;
+    fullmoveNumber = state.fullmoveNumber;
     
 }
 
@@ -879,6 +975,72 @@ vector<Move> generateLegalMoves(bool white){
     }
 
     return legalMoves;
+}
+
+bool hasLegalEnPassant(){
+    if(enPassantTarget == -1){
+        return false;
+    }
+    vector<Move> moves = generateLegalMoves(whiteToMove);
+
+    for(const Move& move : moves){
+        if(abs(board[move.from]) == WHITE_PAWN 
+        && move.to == enPassantTarget
+        && board[move.to] == EMPTY
+        && move.from % 8 != move.to % 8){
+            return true;
+        }
+    }
+    
+    return false;
+}
+
+uint64_t computeZobristHash(){
+    uint64_t hash = 0;
+
+    for(int i = 0; i < 64; i++){
+        if(board[i] == EMPTY){
+            continue;
+        }
+        int index = pieceToZobristIndex(board[i]);
+        hash ^= zobristPieces[index][i]; 
+    }
+    int mask = getCastlingMask();
+    hash ^= zobristCastling[mask];
+
+    if(!whiteToMove){
+        hash ^= zobristSideToMove;
+    }
+    if(hasLegalEnPassant()){
+        int file = enPassantTarget % 8;
+        hash ^= zobristEnPassant[file];
+    }
+
+    return hash;
+}
+
+void recordPosition(){
+    uint64_t hash = computeZobristHash();
+    positionHistory[hash]++;
+}
+
+void resetPositionHistory(){
+    positionHistory.clear();
+    recordPosition();
+}
+
+bool canClaimThreefoldDraw(){
+    uint64_t hash = computeZobristHash();
+    auto it = positionHistory.find(hash);
+
+    return it != positionHistory.end() && it->second >= 3;
+}
+
+bool isFivefoldRepetitionDraw(){
+    uint64_t hash = computeZobristHash();
+    auto it = positionHistory.find(hash);
+
+    return it != positionHistory.end() && it->second >=5;
 }
 
 bool makeMove(const Move& move){
@@ -928,7 +1090,7 @@ bool makeMove(const Move& move){
 
         return false;
     }
-
+    recordPosition();
     return true;
 }
 
@@ -1207,31 +1369,158 @@ bool loadFen(const string& fen){
     halfmoveClock = halfMove;
     fullmoveNumber = fullMove;
 
+    resetPositionHistory();
     return true;
 }
 
+bool canClaimFiftyMoveDraw(){
+    return halfmoveClock >= 100;
+}
+
+bool isSeventyFiveMoveDraw(){
+    return halfmoveClock >= 150;
+}
+
+bool isInsufficientMaterial(){
+    int knights = 0;
+    int bishops = 0;
+    int lightBishops = 0;
+    int darkBishops = 0;
+
+    for(int i = 0; i < 64; i++){
+        int piece = abs(board[i]);
+
+        if(piece == EMPTY || piece == WHITE_KING){
+            continue;
+        }
+
+        if(piece == WHITE_PAWN ||
+           piece == WHITE_ROOK ||
+           piece == WHITE_QUEEN){
+            return false;
+        }
+
+        if(piece == WHITE_KNIGHT){
+            knights++;
+        }
+
+        if(piece == WHITE_BISHOP){
+            bishops++;
+
+            int row = i / 8;
+            int col = i % 8;
+
+            if((row + col) % 2 == 0){
+                lightBishops++;
+            }
+            else{
+                darkBishops++;
+            }
+        }
+    }
+
+    // King vs King, King + Knight, or King + Bishop
+    if(knights + bishops <= 1){
+        return true;
+    }
+
+    // All remaining bishops occupy the same square colour
+    if(knights == 0 && 
+       (lightBishops == 0 || darkBishops == 0)){
+        return true;
+    }
+
+    return false;
+}
+
+GameResult getGameResult(){
+    vector<Move> moves = generateLegalMoves(whiteToMove);
+    
+    if(moves.empty()){
+        if(isInCheck(whiteToMove)){
+            if(whiteToMove){
+                return BLACK_WINS;
+            }
+            else{
+                return WHITE_WINS;
+            }
+        }
+
+        return DRAW_STALEMATE;
+    }
+    if(isInsufficientMaterial()){
+        return DRAW_INSUFFICIENT_MATERIAL;
+    }
+    if(isSeventyFiveMoveDraw()){
+        return DRAW_SEVENTY_FIVE_MOVE;
+    }
+    if(isFivefoldRepetitionDraw()){
+        return DRAW_FIVEFOLD_REPETITION;
+    }
+
+    return ONGOING;
+}
+
+void printGameResult(GameResult result){
+    switch(result){
+        case WHITE_WINS:
+            cout << "\nCHECKMATE! White wins!\n";
+            break;
+
+        case BLACK_WINS:
+            cout << "\nCHECKMATE! Black wins!\n";
+            break;
+
+        case DRAW_STALEMATE:
+            cout << "\nDRAW! Stalemate.\n";
+            break;
+
+        case DRAW_INSUFFICIENT_MATERIAL:
+            cout << "\nDRAW! Insufficient material.\n";
+            break;
+
+        case DRAW_SEVENTY_FIVE_MOVE:
+            cout << "\nDRAW! Seventy-five-move rule.\n";
+            break;
+
+        case DRAW_FIVEFOLD_REPETITION:
+            cout << "\nDRAW! Fivefold repetition.\n";
+            break;
+
+        case DRAW_FIFTY_MOVE:
+            cout << "\nDRAW! Fifty-move rule claimed.\n";
+            break;
+
+        case DRAW_THREEFOLD_REPETITION:
+            cout << "\nDRAW! Threefold repetition claimed.\n";
+            break;
+
+        case ONGOING:
+            return;
+    }
+}
+
 int main(){
+    initZobrist();
     initBoard();
+    resetPositionHistory();
     printBoard();
 
     string input;
 
     while(true){
-        bool inCheck = isInCheck(whiteToMove);
-        vector<Move> legalMoves = generateLegalMoves(whiteToMove);
 
-        if(legalMoves.empty()){
-            if(inCheck){
-                cout << "\nCHECKMATE! "
-                     << (whiteToMove ? "Black" : "White")
-                     << " wins!\n";
-            }
-            else{
-                cout << "\nSTALEMATE! Game drawn.\n";
-            }
+        // Game result detection
+        GameResult result = getGameResult();
 
+        if(result != ONGOING){
+            printGameResult(result);
             break;
         }
+
+        // Current position information
+        bool inCheck = isInCheck(whiteToMove);
+        vector<Move> legalMoves = generateLegalMoves(whiteToMove);
 
         cout << "\n" << (whiteToMove ? "White" : "Black")
              << " to move.\n";
@@ -1243,16 +1532,28 @@ int main(){
             cout << "CHECK! Your king is under attack.\n";
         }
 
+        // Draw claim availability
+        if(canClaimFiftyMoveDraw()){
+            cout << "Fifty-move draw available. Type 'claim'.\n";
+        }
+
+        if(canClaimThreefoldDraw()){
+            cout << "Threefold repetition draw available. Type 'claim'.\n";
+        }
+
+        // Input
         cout << "Enter move: ";
 
         if(!(cin >> input)){
             break;
         }
 
+        // Exit command
         if(input == "exit"){
             break;
         }
 
+        // Perft benchmark
         if(input == "perft"){
             int depth;
 
@@ -1269,6 +1570,7 @@ int main(){
             continue;
         }
 
+        // Perft divide
         if(input == "divide"){
             int depth;
 
@@ -1285,9 +1587,9 @@ int main(){
             continue;
         }
 
+        // FEN loader
         if(input == "fen"){
             string fen;
-
             getline(cin >> ws, fen);
 
             if(loadFen(fen)){
@@ -1296,11 +1598,29 @@ int main(){
             }
             else{
                 cout << "Invalid FEN!\n";
+            }
+
+            continue;
         }
 
-    continue;
-}
+        // Draw claim
+        if(input == "claim"){
 
+            if(canClaimFiftyMoveDraw()){
+                printGameResult(DRAW_FIFTY_MOVE);
+                break;
+            }
+
+            if(canClaimThreefoldDraw()){
+                printGameResult(DRAW_THREEFOLD_REPETITION);
+                break;
+            }
+
+            cout << "No valid draw claim available!\n";
+            continue;
+        }
+
+        // Normal move handling
         Move move = parseMove(input);
 
         if(makeMove(move)){
