@@ -1,3 +1,7 @@
 #pragma once
 
-// Add evaluation function declarations here when we begin evaluation.
+int evaluateMaterial();
+int mirrorSquare(int square);
+int getPositionalValue(int piece, int square);
+int evaluatePosition();
+int evaluate();
