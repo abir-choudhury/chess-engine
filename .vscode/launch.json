@@ -1,0 +1,17 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "Debug chess engine",
+            "type": "cppdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/chess_engine.exe",
+            "cwd": "${workspaceFolder}",
+            "MIMode": "gdb",
+            "miDebuggerPath": "gdb.exe",
+            "externalConsole": false,
+            "stopAtEntry": false,
+            "preLaunchTask": "Build chess (debug)"
+        }
+    ]
+}

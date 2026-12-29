@@ -1,0 +1,76 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "Build chess (debug)",
+            "type": "process",
+            "command": "g++",
+            "args": [
+                "-std=c++20",
+                "-Wall",
+                "-Wextra",
+                "-Wshadow",
+                "-pedantic",
+                "-g",
+                "-O0",
+                "-I${workspaceFolder}/include",
+                "${workspaceFolder}/src/board.cpp",
+                "${workspaceFolder}/src/movegen.cpp",
+                "${workspaceFolder}/src/move.cpp",
+                "${workspaceFolder}/src/zobrist.cpp",
+                "${workspaceFolder}/src/game.cpp",
+                "${workspaceFolder}/src/perft.cpp",
+                "${workspaceFolder}/src/evaluation.cpp",
+                "${workspaceFolder}/src/search.cpp",
+                "${workspaceFolder}/src/main.cpp",
+                "-o",
+                "${workspaceFolder}/chess_engine.exe"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "problemMatcher": [
+                "$gcc"
+            ],
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            }
+        },
+        {
+            "label": "Build chess (release)",
+            "type": "process",
+            "command": "g++",
+            "args": [
+                "-std=c++20",
+                "-Wall",
+                "-Wextra",
+                "-Wshadow",
+                "-pedantic",
+                "-O2",
+                "-I${workspaceFolder}/include",
+                "${workspaceFolder}/src/board.cpp",
+                "${workspaceFolder}/src/movegen.cpp",
+                "${workspaceFolder}/src/move.cpp",
+                "${workspaceFolder}/src/zobrist.cpp",
+                "${workspaceFolder}/src/game.cpp",
+                "${workspaceFolder}/src/perft.cpp",
+                "${workspaceFolder}/src/evaluation.cpp",
+                "${workspaceFolder}/src/search.cpp",
+                "${workspaceFolder}/src/main.cpp",
+                "-o",
+                "${workspaceFolder}/chess_engine.exe"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "problemMatcher": [
+                "$gcc"
+            ],
+            "group": {
+                "kind": "build",
+                "isDefault": false
+            }
+        }
+    ]
+}
