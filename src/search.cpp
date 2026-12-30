@@ -4,16 +4,19 @@
 #include "movegen.h"
 #include "evaluation.h"
 #include "game.h"
+#include "zobrist.h"
 #include <algorithm>
 #include <cstdlib>
 #include <array>
 #include <utility>
 #include <vector>
+#include <cstdint>
 
 using namespace std;
 
 constexpr int INF = 1000000;
 constexpr int MATE_SCORE = 100000;
+constexpr int MAX_PLY = 128;
 
 // Internal move-ordering helpers; no header changes required.
 namespace {
@@ -221,21 +224,50 @@ bool isTacticalMove(const Move& move){
     return false;
 }
 
-int quiescence(int alpha, int beta){
+uint64_t pushSearchPosition(){
+    uint64_t hash = computeZobristHash();
+    positionHistory[hash]++;
+    return hash;
+}
+
+void popSearchPosition(uint64_t hash){
+    positionHistory[hash]--;
+
+    if(positionHistory[hash] == 0){
+        positionHistory.erase(hash);
+    }
+}
+
+bool isSearchRepetition(){
+    uint64_t hash = computeZobristHash();
+
+    auto it = positionHistory.find(hash);
+
+    if(it != positionHistory.end()){
+        return it->second >= 3;
+    }
+
+    return false;
+}
+
+int quiescence(int alpha, int beta, int ply){
     vector<Move> moves = generateLegalMoves(whiteToMove);
     bool inCheck = isInCheck(whiteToMove);
 
     if(moves.empty()){
         if(inCheck){
-            return -MATE_SCORE;
+            return -MATE_SCORE + ply;
         }
         return 0;
     }
 
-    if(isInsufficientMaterial()||isSeventyFiveMoveDraw()){
+    if(isInsufficientMaterial()||isSeventyFiveMoveDraw()||isSearchRepetition()){
         return 0;
     }
 
+    if(ply >= MAX_PLY){
+        return whiteToMove ? evaluate() : -evaluate();
+    }
     
     int bestScore = -INF;
     
@@ -260,10 +292,12 @@ int quiescence(int alpha, int beta){
     }
     
     orderMoves(moves);
-    
+
     for(const Move& move : moves){
         UndoState state = applyMove(move);
-        int score = -quiescence(-beta, -alpha);
+        uint64_t hash = pushSearchPosition();
+        int score = -quiescence(-beta, -alpha, ply + 1);
+        popSearchPosition(hash);
         undoMove(move, state);
 
         bestScore = max(bestScore, score);
@@ -277,22 +311,26 @@ int quiescence(int alpha, int beta){
     return bestScore;
 }
 
-int alphaBeta(int depth, int alpha, int beta){
+int alphaBeta(int depth, int alpha, int beta, int ply){
     vector<Move> moves = generateLegalMoves(whiteToMove);
 
     if(moves.empty()){
         if(isInCheck(whiteToMove)){
-            return -MATE_SCORE;
+            return -MATE_SCORE + ply;
         }
         return 0;
     }
 
-    if(isInsufficientMaterial()||isSeventyFiveMoveDraw()){
+    if(ply >= MAX_PLY){
+        return whiteToMove ? evaluate() : -evaluate();
+    }
+
+    if(isInsufficientMaterial()||isSeventyFiveMoveDraw()||isSearchRepetition()){
         return 0;
     }
 
     if(depth == 0){
-        return quiescence(alpha, beta);
+        return quiescence(alpha, beta, ply);
     }
 
     orderMoves(moves);
@@ -301,7 +339,9 @@ int alphaBeta(int depth, int alpha, int beta){
 
     for(const Move& move : moves){
         UndoState state = applyMove(move);
-        int score = -alphaBeta(depth - 1, -beta, -alpha);
+        uint64_t hash = pushSearchPosition();
+        int score = -alphaBeta(depth - 1, -beta, -alpha, ply + 1);
+        popSearchPosition(hash);
         undoMove(move, state);
 
         bestScore = max(bestScore, score);
@@ -331,9 +371,9 @@ Move findBestMoveAlphaBeta(int depth){
 
     for(const Move& move : moves){
         UndoState state = applyMove(move);
-
-        int score = -alphaBeta(depth - 1, -beta, -alpha);
-
+        uint64_t hash = pushSearchPosition();
+        int score = -alphaBeta(depth - 1, -beta, -alpha, 1);
+        popSearchPosition(hash);
         undoMove(move, state);
 
         if(score > bestScore){
