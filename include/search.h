@@ -1,3 +1,7 @@
 #pragma once
+#include "types.h"
 
-// Add search function declarations here when we begin search.
+int minimax(int depth);
+int negamax(int depth);
+Move findBestMove(int depth);
+Move findBestMoveNegamax(int depth);
