@@ -5,3 +5,5 @@ int minimax(int depth);
 int negamax(int depth);
 Move findBestMove(int depth);
 Move findBestMoveNegamax(int depth);
+int alphaBeta(int depth, int alpha, int beta);
+Move findBestMoveAlphaBeta(int depth);

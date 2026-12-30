@@ -5,6 +5,9 @@
 #include "evaluation.h"
 #include "game.h"
 #include <algorithm>
+#include <cstdlib>
+#include <array>
+#include <utility>
 #include <vector>
 
 using namespace std;
@@ -12,7 +15,54 @@ using namespace std;
 constexpr int INF = 1000000;
 constexpr int MATE_SCORE = 100000;
 
-// Minimax, negamax and alpha-beta search will go here.
+// Internal move-ordering helpers; no header changes required.
+namespace {
+constexpr array<int, 7> orderingValues = {0, 100, 320, 330, 500, 900, 20000};
+
+int scoreMove(const Move& move){
+    int attacker = board[move.from];
+    int victim = board[move.to];
+
+    // En passant captures a pawn outside the destination square.
+    if(abs(attacker) == WHITE_PAWN && victim == EMPTY &&
+       move.to == enPassantTarget && move.from % 8 != move.to % 8){
+        victim = WHITE_PAWN;
+    }
+
+    int score = 0;
+    if(victim != EMPTY){
+        score += 20000 + 16 * orderingValues[abs(victim)]
+                 - orderingValues[abs(attacker)];
+    }
+    if(move.promotion != EMPTY){
+        score += 50000 + orderingValues[abs(move.promotion)];
+    }
+    return score;
+}
+
+void orderMoves(vector<Move>& moves){
+    if(moves.size() < 2) return;
+
+    // Score once per move, rather than repeatedly inside the comparator.
+    vector<pair<int, Move>> ranked;
+    ranked.reserve(moves.size());
+    bool hasPriority = false;
+    for(const Move& move : moves){
+        int score = scoreMove(move);
+        ranked.emplace_back(score, move);
+        if(score != 0) hasPriority = true;
+    }
+    if(!hasPriority) return;
+
+    stable_sort(ranked.begin(), ranked.end(),
+        [](const auto& a, const auto& b){ return a.first > b.first; });
+    for(size_t i = 0; i < moves.size(); ++i){
+        moves[i] = ranked[i].second;
+    }
+}
+} // namespace
+
+// Minimax, negamax and alpha-beta search.
 int minimax(int depth){
     vector<Move> moves = generateLegalMoves(whiteToMove);
 
@@ -114,20 +164,158 @@ int negamax(int depth){
     if(depth == 0){
         return whiteToMove ? evaluate() : -evaluate();
     }
-
+    
     int bestScore = -INF;
-
+    
     for(const Move& move : moves){
         UndoState state = applyMove(move);
         int score = -negamax(depth - 1);
         undoMove(move, state);
         bestScore = max(bestScore, score);
     }
-
+    
     return bestScore;
 }
 
 Move findBestMoveNegamax(int depth){
+    Move bestMove = {-1, -1};
+    
+    if(depth <= 0){
+        return bestMove;
+    }
+    
+    int bestScore = -INF;
+    
+    vector<Move> moves = generateLegalMoves(whiteToMove);
+    
+    for(const Move& move : moves){
+        UndoState state = applyMove(move);
+        
+        int score = -negamax(depth - 1);
+        
+        undoMove(move, state);
+        
+        if(score > bestScore){
+            bestScore = score;
+            bestMove = move;
+        }
+    }
+    
+    return bestMove;
+}
+
+bool isTacticalMove(const Move& move){
+    if(board[move.to] != EMPTY){
+        return true;
+    }
+    if(move.promotion != EMPTY){
+        return true;
+    }
+
+    if(abs(board[move.from]) == WHITE_PAWN &&
+        move.to == enPassantTarget &&
+        move.from % 8 != move.to % 8){
+            return true;
+    }
+
+    return false;
+}
+
+int quiescence(int alpha, int beta){
+    vector<Move> moves = generateLegalMoves(whiteToMove);
+    bool inCheck = isInCheck(whiteToMove);
+
+    if(moves.empty()){
+        if(inCheck){
+            return -MATE_SCORE;
+        }
+        return 0;
+    }
+
+    if(isInsufficientMaterial()||isSeventyFiveMoveDraw()){
+        return 0;
+    }
+
+    
+    int bestScore = -INF;
+    
+    if(!inCheck){
+        int standPat = whiteToMove ? evaluate() : -evaluate();
+        
+        bestScore = standPat;
+        
+        if(standPat >= beta){
+            return standPat;
+        }
+        
+        alpha = max(alpha, standPat);
+        
+        moves.erase(
+            remove_if(moves.begin(), moves.end(),
+            [](const Move& move){
+                return !isTacticalMove(move);
+            }),
+            moves.end()
+        );
+    }
+    
+    orderMoves(moves);
+    
+    for(const Move& move : moves){
+        UndoState state = applyMove(move);
+        int score = -quiescence(-beta, -alpha);
+        undoMove(move, state);
+
+        bestScore = max(bestScore, score);
+        alpha = max(alpha, score);
+
+        if(alpha >= beta){
+            break;
+        }
+    }
+
+    return bestScore;
+}
+
+int alphaBeta(int depth, int alpha, int beta){
+    vector<Move> moves = generateLegalMoves(whiteToMove);
+
+    if(moves.empty()){
+        if(isInCheck(whiteToMove)){
+            return -MATE_SCORE;
+        }
+        return 0;
+    }
+
+    if(isInsufficientMaterial()||isSeventyFiveMoveDraw()){
+        return 0;
+    }
+
+    if(depth == 0){
+        return quiescence(alpha, beta);
+    }
+
+    orderMoves(moves);
+
+    int bestScore = -INF;
+
+    for(const Move& move : moves){
+        UndoState state = applyMove(move);
+        int score = -alphaBeta(depth - 1, -beta, -alpha);
+        undoMove(move, state);
+
+        bestScore = max(bestScore, score);
+        alpha = max(alpha, score);
+
+        if(alpha >= beta){
+            break;
+        }
+    }
+
+    return bestScore;
+}
+
+Move findBestMoveAlphaBeta(int depth){
     Move bestMove = {-1, -1};
 
     if(depth <= 0){
@@ -135,13 +323,16 @@ Move findBestMoveNegamax(int depth){
     }
 
     int bestScore = -INF;
+    int alpha = -INF;
+    int beta = INF;
 
     vector<Move> moves = generateLegalMoves(whiteToMove);
+    orderMoves(moves);
 
     for(const Move& move : moves){
         UndoState state = applyMove(move);
 
-        int score = -negamax(depth - 1);
+        int score = -alphaBeta(depth - 1, -beta, -alpha);
 
         undoMove(move, state);
 
@@ -149,6 +340,8 @@ Move findBestMoveNegamax(int depth){
             bestScore = score;
             bestMove = move;
         }
+
+        alpha = max(alpha, score);
     }
 
     return bestMove;
